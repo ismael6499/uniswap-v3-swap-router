@@ -3,6 +3,7 @@ pragma solidity 0.8.26;
 
 import {Test, console2} from "forge-std/Test.sol";
 import {UniswapV3Swap} from "../../src/UniswapV3Swap.sol";
+import {ReentrancyGuard} from "../../src/utils/ReentrancyGuard.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 
 /// @title UniswapV3SwapTest
@@ -163,5 +164,105 @@ contract UniswapV3SwapTest is Test {
         vm.expectRevert(UniswapV3Swap.ZeroAmount.selector);
         swapContract.swapExactInputMultihop(path, 0, 0);
         vm.stopPrank();
+    }
+
+    /// @notice Verify swapExactInputSingle reverts when actual received amount is zero
+    function test_RevertWhen_SwapExactInputSingle_ActualAmountZero() public {
+        ZeroTransferToken mockToken = new ZeroTransferToken();
+        vm.startPrank(ALICE);
+        vm.expectRevert(UniswapV3Swap.ZeroAmount.selector);
+        swapContract.swapExactInputSingle(address(mockToken), USDC, FEE_MEDIUM, 100, 0);
+        vm.stopPrank();
+    }
+
+    /// @notice Verify swapExactOutputSingle reverts when actual maximum amount is zero
+    function test_RevertWhen_SwapExactOutputSingle_ActualAmountZero() public {
+        ZeroTransferToken mockToken = new ZeroTransferToken();
+        vm.startPrank(ALICE);
+        vm.expectRevert(UniswapV3Swap.ZeroAmount.selector);
+        swapContract.swapExactOutputSingle(address(mockToken), USDC, FEE_MEDIUM, 100, 100);
+        vm.stopPrank();
+    }
+
+    /// @notice Verify swapExactInputMultihop reverts when actual received amount is zero
+    function test_RevertWhen_SwapExactInputMultihop_ActualAmountZero() public {
+        ZeroTransferToken mockToken = new ZeroTransferToken();
+        bytes memory path = abi.encodePacked(address(mockToken), FEE_LOW, USDC);
+        vm.startPrank(ALICE);
+        vm.expectRevert(UniswapV3Swap.ZeroAmount.selector);
+        swapContract.swapExactInputMultihop(path, 100, 0);
+        vm.stopPrank();
+    }
+
+    /// @notice Verify swapExactOutputSingle doesn't trigger refund if amount spent equals exact maximum amount allowed
+    function test_SwapExactOutputSingle_NoRefund() public {
+        uint256 amountOut = 1000e6; // 1000 USDC
+        uint256 amountInMax = 5e18; // Maximum WETH to spend
+
+        vm.startPrank(ALICE);
+        IERC20(WETH).approve(address(swapContract), amountInMax);
+
+        // Record the exact amount spent using a state snapshot rollback
+        uint256 snapshot = vm.snapshot();
+        uint256 exactAmountIn = swapContract.swapExactOutputSingle(WETH, USDC, FEE_MEDIUM, amountOut, amountInMax);
+        vm.revertTo(snapshot);
+
+        // Approve and swap again with the exact amount required
+        IERC20(WETH).approve(address(swapContract), exactAmountIn);
+        uint256 wethBefore = IERC20(WETH).balanceOf(ALICE);
+        uint256 amountIn = swapContract.swapExactOutputSingle(WETH, USDC, FEE_MEDIUM, amountOut, exactAmountIn);
+        uint256 wethAfter = IERC20(WETH).balanceOf(ALICE);
+        vm.stopPrank();
+
+        assertEq(amountIn, exactAmountIn, "Amount spent must be exactly the maximum");
+        assertEq(wethBefore - wethAfter, exactAmountIn, "WETH spent mismatch");
+    }
+
+    /// @notice Verify ReentrancyGuard triggers a revert on reentrant swap attempts
+    function test_RevertWhen_SwapReentrantCall() public {
+        ReentrantSwapToken reentrantToken = new ReentrantSwapToken(address(swapContract));
+        vm.startPrank(ALICE);
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuard__ReentrantCall.selector);
+        swapContract.swapExactInputSingle(address(reentrantToken), USDC, FEE_MEDIUM, 100, 0);
+        vm.stopPrank();
+    }
+}
+
+contract ZeroTransferToken {
+    function transferFrom(address, address, uint256) external pure returns (bool) {
+        return true;
+    }
+
+    function balanceOf(address) external pure returns (uint256) {
+        return 1000;
+    }
+
+    function approve(address, uint256) external pure returns (bool) {
+        return true;
+    }
+}
+
+contract ReentrantSwapToken {
+    address private immutable target;
+    bool private reentered;
+
+    constructor(address _target) {
+        target = _target;
+    }
+
+    function transferFrom(address, address, uint256) external returns (bool) {
+        if (!reentered) {
+            reentered = true;
+            UniswapV3Swap(target).swapExactInputSingle(address(this), address(0), 3000, 100, 0);
+        }
+        return true;
+    }
+
+    function balanceOf(address) external pure returns (uint256) {
+        return 1000;
+    }
+
+    function approve(address, uint256) external pure returns (bool) {
+        return true;
     }
 }
