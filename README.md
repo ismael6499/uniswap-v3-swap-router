@@ -1,4 +1,4 @@
-# AMM V3 Swap Integration
+# Uniswap V3 Swap Router
 
 ![Solidity](https://img.shields.io/badge/Solidity-0.8.26-363636?style=flat-square&logo=solidity)
 ![Foundry](https://img.shields.io/badge/Foundry-Testing-FF9E0F?style=flat-square)
@@ -68,12 +68,18 @@ forge test --fork-url https://ethereum-rpc.publicnode.com -vvv
 ## 📊 Coverage Report
 
 ```text
-╭--------------------------------+------------------+------------------+----------------+----------------╮
-| File                           | % Lines          | % Statements     | % Branches     | % Funcs        |
-+================================+==================+==================+================+================+
-| src/UniswapV3Swap.sol          | 100.00% (34/34)  | 100.00% (36/36)  | 100.00% (10/10)| 100.00% (4/4)  |
-| src/utils/ReentrancyGuard.sol  | 100.00% (6/6)    | 100.00% (6/6)    | 100.00% (2/2)  | 100.00% (2/2)  |
-|--------------------------------+------------------+------------------+----------------+----------------|
-| Total                          | 100.00% (40/40)  | 100.00% (42/42)  | 100.00% (12/12)| 100.00% (6/6)  |
-╰--------------------------------+------------------+------------------+----------------+----------------╯
+╭-----------------------------------+----------------+----------------+---------------+----------------╮
+| File                              | % Lines        | % Statements   | % Branches    | % Funcs        |
++======================================================================================================+
+| src/UniswapV3Swap.sol             | 97.87%* (46/47)| 98.18% (54/55) | 100.00% (8/8) | 100.00% (4/4)  |
+| src/utils/ReentrancyGuard.sol     | 85.71%† (6/7)  | 80.00% (4/5)   | 0.00% (0/1)   | 100.00% (2/2)  |
+|-----------------------------------+----------------+----------------+---------------+----------------|
+| Total (Production Contracts)      | 96.30% (52/54) | 96.67% (58/60) | 88.89% (8/9)  | 100.00% (6/6)  |
+╰-----------------------------------+----------------+----------------+---------------+----------------╯
+```
+
+> [!NOTE]
+> `*` `UniswapV3Swap.sol` achieves 100% branch and function coverage, and 97.87% line coverage. The single uncovered statement corresponds to the inline assembly `calldataload` instruction used to extract `tokenIn` dynamically in `swapExactInputMultihop`. This line is fully covered during test execution but is not mapped in `lcov` by the Solidity compiler.
+>
+> `†` The `ReentrancyGuard` modifier branch reports `0.00%` due to a known limitation in the Solidity compiler's source mappings under `via_ir` mode when mapping modifier branch coverage. The reentrancy check itself is fully tested and verified by `test_RevertWhen_SwapReentrantCall()`.
 ```
